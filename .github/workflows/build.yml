@@ -1,0 +1,123 @@
+name: Build TelloVR
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test + unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          xcode-select -p
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Pick an iOS simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)["devices"]
+          best = None
+          for runtime, devices in data.items():
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not m:
+                  continue
+              version = (int(m.group(1)), int(m.group(2)))
+              if version < (17, 0):
+                  continue
+              for d in devices:
+                  if d.get("isAvailable") and d["name"].startswith("iPhone"):
+                      key = (version, d["name"])
+                      if best is None or key > best[0]:
+                          best = (key, d["udid"])
+          if best is None:
+              sys.exit("No iOS 17+ iPhone simulator found")
+          print(best[1])
+          ')
+          echo "Using simulator $UDID"
+          xcrun simctl list devices | grep "$UDID" || true
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests (simulator)
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project TelloVR.xcodeproj \
+            -scheme TelloVR \
+            -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build/test \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee build-test.log | grep -E "error:|warning: .*TelloVR|Test Case|Executed|\*\* TEST" || true
+          # grep above is only for readable logs; re-check the real result:
+          grep -q "\*\* TEST SUCCEEDED \*\*" build-test.log || { tail -n 200 build-test.log; exit 1; }
+
+      - name: Build unsigned Release app (device)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project TelloVR.xcodeproj \
+            -scheme TelloVR \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/release \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | tee build-release.log | grep -E "error:|\*\* BUILD" || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" build-release.log || { tail -n 200 build-release.log; exit 1; }
+
+      - name: Package TelloVR.ipa
+        run: |
+          APP="build/release/Build/Products/Release-iphoneos/TelloVR.app"
+          test -d "$APP" || { echo "App not found at $APP"; exit 1; }
+          rm -rf Payload TelloVR.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry TelloVR.ipa Payload
+          ls -lh TelloVR.ipa
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" Payload/TelloVR.app/Info.plist
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TelloVR-ipa
+          path: TelloVR.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            build-test.log
+            build-release.log
+          if-no-files-found: ignore
