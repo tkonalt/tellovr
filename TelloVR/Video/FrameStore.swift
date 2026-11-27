@@ -56,13 +56,18 @@ final class VideoPipeline {
     private let assembler = H264Assembler()
     private let decoder = H264Decoder()
 
-    init(frameStore: FrameStore) {
+    init(frameStore: FrameStore, recorder: FlightRecorder?) {
         let decoder = self.decoder
         assembler.onNAL = { nal, endOfFrame in
             decoder.handle(nal: nal, endOfFrame: endOfFrame)
         }
         decoder.onFrame = { [weak frameStore] pixelBuffer in
             frameStore?.push(pixelBuffer)
+        }
+        if let recorder {
+            decoder.onAccessUnit = { [weak recorder] sample, isKeyframe in
+                recorder?.append(sample, isKeyframe: isKeyframe)
+            }
         }
     }
 

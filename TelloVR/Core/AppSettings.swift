@@ -20,62 +20,181 @@ final class AppSettings: ObservableObject {
         static let zoom = 1.0
         static let k1 = 0.22
         static let k2 = 0.10
-    }
-
-    private enum Key {
-        static let droneIP = "droneIP"
-        static let deadzone = "deadzone"
-        static let expo = "expo"
-        static let sensitivity = "sensitivity"
-        static let vrMode = "vrMode"
-        static let eyeSpacing = "eyeSpacing"
-        static let zoom = "zoom"
-        static let distortionEnabled = "distortionEnabled"
-        static let k1 = "distortionK1"
-        static let k2 = "distortionK2"
-        static let flipsEnabled = "flipsEnabled"
-        static let debugUnlocked = "debugUnlocked"
+        static let headsetFOV = 90.0
+        static let cinemaDegrees = 60.0
+        static let maxHeight = 5.0
+        static let beginnerCeiling = 3.0
+        static let snapAngle = 45
     }
 
     private let store: UserDefaults
+    /// True while a comfort preset is being applied, so the individual setters don't flip the
+    /// preset to "Custom".
+    private var applyingPreset = false
 
-    // Connection (hidden debug setting)
-    @Published var droneIP: String { didSet { store.set(droneIP, forKey: Key.droneIP) } }
-    @Published var debugUnlocked: Bool { didSet { store.set(debugUnlocked, forKey: Key.debugUnlocked) } }
+    // MARK: Connection
+    @Published var droneIP: String { didSet { store.set(droneIP, forKey: "droneIP") } }
+    @Published var debugUnlocked: Bool { didSet { store.set(debugUnlocked, forKey: "debugUnlocked") } }
+    @Published var autoFindDrone: Bool { didSet { store.set(autoFindDrone, forKey: "autoFindDrone") } }
 
-    // Controls
-    @Published var deadzone: Double { didSet { store.set(deadzone, forKey: Key.deadzone) } }
-    @Published var expo: Double { didSet { store.set(expo, forKey: Key.expo) } }
-    @Published var sensitivity: Double { didSet { store.set(sensitivity, forKey: Key.sensitivity) } }
-    @Published var flipsEnabled: Bool { didSet { store.set(flipsEnabled, forKey: Key.flipsEnabled) } }
+    // MARK: Controls
+    @Published var deadzone: Double { didSet { store.set(deadzone, forKey: "deadzone") } }
+    @Published var expo: Double { didSet { store.set(expo, forKey: "expo") } }
+    @Published var sensitivity: Double { didSet { store.set(sensitivity, forKey: "sensitivity") } }
+    @Published var layout: ControlLayout { didSet { saveJSON(layout, "controlLayout") } }
+    @Published var savedLayouts: [NamedLayout] { didSet { saveJSON(savedLayouts, "savedLayouts") } }
 
-    // VR view
-    @Published var vrMode: Bool { didSet { store.set(vrMode, forKey: Key.vrMode) } }
-    @Published var eyeSpacing: Double { didSet { store.set(eyeSpacing, forKey: Key.eyeSpacing) } }
-    @Published var zoom: Double { didSet { store.set(zoom, forKey: Key.zoom) } }
-    @Published var distortionEnabled: Bool { didSet { store.set(distortionEnabled, forKey: Key.distortionEnabled) } }
-    @Published var distortionK1: Double { didSet { store.set(distortionK1, forKey: Key.k1) } }
-    @Published var distortionK2: Double { didSet { store.set(distortionK2, forKey: Key.k2) } }
+    // MARK: Flight & safety
+    @Published var flipsEnabled: Bool { didSet { store.set(flipsEnabled, forKey: "flipsEnabled") } }
+    @Published var maxHeightMeters: Double { didSet { store.set(maxHeightMeters, forKey: "maxHeightMeters") } }
+    @Published var beginnerMode: Bool { didSet { store.set(beginnerMode, forKey: "beginnerMode") } }
+
+    // MARK: VR view
+    @Published var vrMode: Bool { didSet { store.set(vrMode, forKey: "vrMode") } }
+    @Published var eyeSpacing: Double { didSet { store.set(eyeSpacing, forKey: "eyeSpacing") } }
+    @Published var zoom: Double { didSet { store.set(zoom, forKey: "zoom") } }
+    @Published var distortionEnabled: Bool { didSet { store.set(distortionEnabled, forKey: "distortionEnabled") } }
+    @Published var distortionK1: Double { didSet { store.set(distortionK1, forKey: "distortionK1") } }
+    @Published var distortionK2: Double { didSet { store.set(distortionK2, forKey: "distortionK2") } }
+    @Published var headsetFOV: Double { didSet { store.set(headsetFOV, forKey: "headsetFOV") } }
+    @Published var cinemaDegrees: Double { didSet { store.set(cinemaDegrees, forKey: "cinemaDegrees") } }
+    @Published var hideIslandArea: Bool { didSet { store.set(hideIslandArea, forKey: "hideIslandArea") } }
+    @Published var headsetSetupDone: Bool { didSet { store.set(headsetSetupDone, forKey: "headsetSetupDone") } }
+
+    // MARK: Comfort
+    @Published var comfortPreset: ComfortPreset { didSet { store.set(comfortPreset.rawValue, forKey: "comfortPreset") } }
+    @Published var vrStyle: VRStyle { didSet { store.set(vrStyle.rawValue, forKey: "vrStyle"); markCustom() } }
+    @Published var vignetteStrength: Double { didSet { store.set(vignetteStrength, forKey: "vignetteStrength"); markCustom() } }
+    @Published var rampTime: Double { didSet { store.set(rampTime, forKey: "rampTime"); markCustom() } }
+    @Published var turnLimit: Double { didSet { store.set(turnLimit, forKey: "turnLimit"); markCustom() } }
+    @Published var snapTurnsOnly: Bool { didSet { store.set(snapTurnsOnly, forKey: "snapTurnsOnly"); markCustom() } }
+    @Published var horizonLock: Bool { didSet { store.set(horizonLock, forKey: "horizonLock"); markCustom() } }
+    @Published var comfortFrame: Bool { didSet { store.set(comfortFrame, forKey: "comfortFrame"); markCustom() } }
+    @Published var snapAngle: Int { didSet { store.set(snapAngle, forKey: "snapAngle") } }
+    @Published var comfortCheckEnabled: Bool { didSet { store.set(comfortCheckEnabled, forKey: "comfortCheckEnabled") } }
+    @Published var comfortStreak: Int { didSet { store.set(comfortStreak, forKey: "comfortStreak") } }
+
+    // MARK: HUD, voice, recording
+    @Published var hudLevel: HUDLevel { didSet { store.set(hudLevel.rawValue, forKey: "hudLevel") } }
+    @Published var voiceEnabled: Bool { didSet { store.set(voiceEnabled, forKey: "voiceEnabled") } }
+    @Published var voiceBatteryCallouts: Bool { didSet { store.set(voiceBatteryCallouts, forKey: "voiceBatteryCallouts") } }
+    @Published var keepRecordingCopy: Bool { didSet { store.set(keepRecordingCopy, forKey: "keepRecordingCopy") } }
+
+    // MARK: Debug (hidden) – escape hatches for sign conventions I couldn't verify without hardware
+    @Published var invertHeadTracking: Bool { didSet { store.set(invertHeadTracking, forKey: "invertHeadTracking") } }
+    @Published var invertHorizonRoll: Bool { didSet { store.set(invertHorizonRoll, forKey: "invertHorizonRoll") } }
+    @Published var invertHorizonPitch: Bool { didSet { store.set(invertHorizonPitch, forKey: "invertHorizonPitch") } }
 
     init(store: UserDefaults = .standard) {
         self.store = store
-        droneIP = store.string(forKey: Key.droneIP) ?? AppSettings.defaultDroneIP
-        debugUnlocked = store.bool(forKey: Key.debugUnlocked)
-        deadzone = AppSettings.double(store, Key.deadzone, Defaults.deadzone)
-        expo = AppSettings.double(store, Key.expo, Defaults.expo)
-        sensitivity = AppSettings.double(store, Key.sensitivity, Defaults.sensitivity)
-        flipsEnabled = store.bool(forKey: Key.flipsEnabled) // default false: flips disabled
-        vrMode = store.bool(forKey: Key.vrMode)
-        eyeSpacing = AppSettings.double(store, Key.eyeSpacing, Defaults.eyeSpacing)
-        zoom = AppSettings.double(store, Key.zoom, Defaults.zoom)
-        distortionEnabled = store.bool(forKey: Key.distortionEnabled)
-        distortionK1 = AppSettings.double(store, Key.k1, Defaults.k1)
-        distortionK2 = AppSettings.double(store, Key.k2, Defaults.k2)
+        func double(_ key: String, _ fallback: Double) -> Double {
+            if let n = store.object(forKey: key) as? NSNumber, n.doubleValue.isFinite { return n.doubleValue }
+            return fallback
+        }
+        func bool(_ key: String, _ fallback: Bool) -> Bool {
+            store.object(forKey: key) == nil ? fallback : store.bool(forKey: key)
+        }
+        func int(_ key: String, _ fallback: Int) -> Int {
+            store.object(forKey: key) == nil ? fallback : store.integer(forKey: key)
+        }
+        func json<T: Decodable>(_ key: String, _ type: T.Type) -> T? {
+            guard let data = store.data(forKey: key) else { return nil }
+            return try? JSONDecoder().decode(type, from: data)
+        }
+
+        let preset = ComfortPreset(rawValue: store.string(forKey: "comfortPreset") ?? "") ?? .comfortable
+        let comfortDefaults = ComfortPreset.comfortable.values!
+
+        droneIP = store.string(forKey: "droneIP") ?? AppSettings.defaultDroneIP
+        debugUnlocked = bool("debugUnlocked", false)
+        autoFindDrone = bool("autoFindDrone", true)
+
+        deadzone = double("deadzone", Defaults.deadzone)
+        expo = double("expo", Defaults.expo)
+        sensitivity = double("sensitivity", Defaults.sensitivity)
+        layout = json("controlLayout", ControlLayout.self) ?? LayoutPreset.gameTriggers.layout
+        savedLayouts = json("savedLayouts", [NamedLayout].self) ?? []
+
+        flipsEnabled = bool("flipsEnabled", false)
+        maxHeightMeters = double("maxHeightMeters", Defaults.maxHeight)
+        beginnerMode = bool("beginnerMode", false)
+
+        vrMode = bool("vrMode", false)
+        eyeSpacing = double("eyeSpacing", Defaults.eyeSpacing)
+        zoom = double("zoom", Defaults.zoom)
+        distortionEnabled = bool("distortionEnabled", false)
+        distortionK1 = double("distortionK1", Defaults.k1)
+        distortionK2 = double("distortionK2", Defaults.k2)
+        headsetFOV = double("headsetFOV", Defaults.headsetFOV)
+        cinemaDegrees = double("cinemaDegrees", Defaults.cinemaDegrees)
+        hideIslandArea = bool("hideIslandArea", true)
+        headsetSetupDone = bool("headsetSetupDone", false)
+
+        comfortPreset = preset
+        vrStyle = VRStyle(rawValue: store.string(forKey: "vrStyle") ?? "") ?? comfortDefaults.style
+        vignetteStrength = double("vignetteStrength", comfortDefaults.vignette)
+        rampTime = double("rampTime", comfortDefaults.rampTime)
+        turnLimit = double("turnLimit", comfortDefaults.turnLimit)
+        snapTurnsOnly = bool("snapTurnsOnly", comfortDefaults.snapTurnsOnly)
+        horizonLock = bool("horizonLock", comfortDefaults.horizonLock)
+        comfortFrame = bool("comfortFrame", comfortDefaults.comfortFrame)
+        snapAngle = int("snapAngle", Defaults.snapAngle)
+        comfortCheckEnabled = bool("comfortCheckEnabled", true)
+        comfortStreak = int("comfortStreak", 0)
+
+        hudLevel = HUDLevel(rawValue: store.string(forKey: "hudLevel") ?? "") ?? .full
+        voiceEnabled = bool("voiceEnabled", true)
+        voiceBatteryCallouts = bool("voiceBatteryCallouts", true)
+        keepRecordingCopy = bool("keepRecordingCopy", false)
+
+        invertHeadTracking = bool("invertHeadTracking", false)
+        invertHorizonRoll = bool("invertHorizonRoll", false)
+        invertHorizonPitch = bool("invertHorizonPitch", false)
     }
+
+    // MARK: Derived
 
     var controlProfileBase: ControlProfile {
         ControlProfile(deadzone: deadzone, expo: expo, sensitivity: sensitivity, speedScale: 1.0)
     }
+
+    /// Height limit actually enforced (beginner mode caps it at 3 m).
+    var effectiveCeilingMeters: Double {
+        beginnerMode ? min(maxHeightMeters, Defaults.beginnerCeiling) : maxHeightMeters
+    }
+
+    var flipsAllowed: Bool { flipsEnabled && !beginnerMode }
+
+    // MARK: Comfort presets
+
+    func applyComfortPreset(_ preset: ComfortPreset) {
+        guard let v = preset.values else { comfortPreset = .custom; return }
+        applyingPreset = true
+        vrStyle = v.style
+        vignetteStrength = v.vignette
+        rampTime = v.rampTime
+        turnLimit = v.turnLimit
+        snapTurnsOnly = v.snapTurnsOnly
+        horizonLock = v.horizonLock
+        comfortFrame = v.comfortFrame
+        if preset == .comfortable { flipsEnabled = false }
+        applyingPreset = false
+        comfortPreset = preset
+    }
+
+    private func markCustom() {
+        guard !applyingPreset, comfortPreset != .custom else { return }
+        if let v = comfortPreset.values, v != currentComfortValues {
+            comfortPreset = .custom
+        }
+    }
+
+    private var currentComfortValues: ComfortValues {
+        ComfortValues(style: vrStyle, vignette: vignetteStrength, rampTime: rampTime, turnLimit: turnLimit,
+                      snapTurnsOnly: snapTurnsOnly, horizonLock: horizonLock, comfortFrame: comfortFrame)
+    }
+
+    // MARK: Resets
 
     func resetControls() {
         deadzone = Defaults.deadzone
@@ -88,6 +207,8 @@ final class AppSettings: ObservableObject {
         zoom = Defaults.zoom
         distortionK1 = Defaults.k1
         distortionK2 = Defaults.k2
+        headsetFOV = Defaults.headsetFOV
+        cinemaDegrees = Defaults.cinemaDegrees
     }
 
     /// Accepts dotted IPv4 only (the Tello SDK is IPv4).
@@ -100,9 +221,7 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    private static func double(_ store: UserDefaults, _ key: String, _ fallback: Double) -> Double {
-        if let v = store.object(forKey: key) as? Double, v.isFinite { return v }
-        if let n = store.object(forKey: key) as? NSNumber { return n.doubleValue }
-        return fallback
+    private func saveJSON<T: Encodable>(_ value: T, _ key: String) {
+        if let data = try? JSONEncoder().encode(value) { store.set(data, forKey: key) }
     }
 }

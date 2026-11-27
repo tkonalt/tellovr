@@ -5,9 +5,15 @@ A native iPhone app (Swift / SwiftUI + Metal, iOS 17+) that flies a **DJI / Ryze
 
 - Official Tello SDK over UDP (commands 8889, state 8890, H.264 video 11111)
 - Low-latency video: UDP → H.264 NAL reassembly → VideoToolbox hardware decode → Metal, no buffering
-- VR mode with eye spacing, zoom and optional barrel-distortion correction; normal full-screen mode
-- HUD in both eyes: battery, height, flight time, Wi-Fi signal, link status, speed mode
-- Safety: low-battery warning at 20 %, auto-land at 10 %, controller-loss failsafe, emergency stop
+- **VR built to avoid motion sickness:** a head-tracked cinema screen in a still room (120 Hz on
+  iPhone 15 Pro), horizon lock, comfort vignette, smooth acceleration, snap turns, fades instead of
+  freezes, comfort presets and an after-flight "how do you feel?" check
+- Headset setup wizard you can do inside the headset with the controller
+- Game-style controls by default (left stick moves, right stick turns, triggers climb), fully remappable
+- HUD in both eyes plus **voice callouts**; record flights to Photos with the **Share** button
+- Safety: pre-flight checks, height limit, overheat / position-hold / wind / weak-signal warnings,
+  low-battery warning at 20 %, auto-land at 10 %, controller-loss failsafe, emergency stop
+- Set the drone's Wi-Fi password from the app; auto-find the drone through a Wi-Fi extender
 - No third-party dependencies. Built in the cloud by GitHub Actions, so **no Mac needed**
 
 > ⚠️ **Safety first.** You fly this drone at your own risk. In the UK, flying "FPV" (with a headset
@@ -23,10 +29,10 @@ A native iPhone app (Swift / SwiftUI + Metal, iOS 17+) that flies a **DJI / Ryze
 2. [Install it with Sideloadly](#2-install-it-on-your-iphone-with-sideloadly)
 3. [Beat the 7-day limit: auto-refresh](#3-the-7-day-limit-and-sideloadly-auto-refresh)
 4. [Pair the Xbox controller](#4-pair-the-xbox-controller)
-5. [Connect to the Tello](#5-connect-to-the-tello)
+5. [Connect to the Tello](#5-connect-to-the-tello) (and [second-hand drone & extender](#second-hand-drone--wi-fi-extender))
 6. [Controls](#6-controls)
 7. [First-flight checklist](#7-first-flight-checklist)
-8. [VR headset setup](#8-vr-headset-setup)
+8. [VR headset setup & avoiding motion sickness](#8-vr-headset-setup--avoiding-motion-sickness)
 9. [Test at home with the mock Tello (no drone)](#9-test-at-home-with-the-mock-tello-no-drone)
 10. [Troubleshooting](#10-troubleshooting)
 11. [How it works & decisions made](#11-how-it-works--decisions-made)
@@ -148,30 +154,72 @@ an Xbox, then try again.
 5. If the link drops, the app reconnects automatically (**LINK LOST** in red while it tries). The Tello
    itself lands if it gets no commands for 15 seconds.
 
-The drone IP is `192.168.10.1` by default. To change it (e.g. for the mock server), open ⚙︎ and
-**tap "Version" 5 times**. A hidden **Debug** section appears with the IP field.
+The drone IP is `192.168.10.1` by default. If nothing answers there, **auto-find** (⚙︎ → Connection,
+on by default) scans your Wi-Fi network for the drone after 3 seconds and remembers where it found it.
+To set the IP by hand (e.g. for the mock server), open ⚙︎ and **tap "Version" 5 times**. A hidden
+**Debug** section appears with the IP field.
+
+### Second-hand drone & Wi-Fi extender
+
+Do these once when you get a used Tello:
+
+1. **Update the firmware** with the official **Tello** app from the App Store (connect, and it offers
+   the update). TelloVR uses the official SDK, which works best on current firmware.
+2. **Clear the previous owner's Wi-Fi password** if the network asks for one: switch the drone on and
+   **hold the power button for about 5 seconds** until it restarts. This resets the Wi-Fi name and
+   password to factory settings (open network `TELLO-XXXXXX`).
+3. **Set your own password** so nobody else can connect: TelloVR ⚙︎ → **Drone Wi-Fi name & password**.
+   No spaces; at least 8 characters. Turn the drone off and on, then join the new network.
+   TelloVR doesn't store the password.
+4. **Check every battery:** no swelling (it should lie flat on a table without rocking), no damage.
+   Write **A, B, C** on them and set the count in ⚙︎ → **Battery fitted** → Batteries. The app logs
+   flight time and drain per battery and flags one that drains 25 % faster than the others.
+
+**Wi-Fi extender (range extender / repeater):** set it up following its own instructions so it
+repeats the `TELLO-XXXXXX` network, then join the **extender's** network on the phone. Most extenders
+pass the drone through at `192.168.10.1` and TelloVR just connects. If yours gives the drone a different
+address, auto-find locates it (the HUD says *Found the drone at …*). Place the extender **high up and
+in the open**, not in your pocket.
 
 ---
 
 ## 6. Controls
 
-**Mode 2** (left stick = throttle + yaw, right stick = pitch + roll).
+**Default: "Game – triggers climb"** (like a video game: left stick moves, right stick turns).
+Change it in ⚙︎ → **Buttons & sticks** (presets, or remap anything).
 
 | Control | Action |
 |---|---|
-| Left stick ↑ / ↓ | Climb / descend |
-| Left stick ← / → | Rotate (yaw) left / right |
-| Right stick ↑ / ↓ | Fly forward / back |
-| Right stick ← / → | Fly left / right |
-| **A** | Take off (only with a controller connected and battery > 15 %) |
+| Left stick ↑ / ↓ | Fly forward / back |
+| Left stick ← / → | Fly sideways (strafe) |
+| Right stick ← / → | Turn left / right (with **Snap turns only** on: flick to snap turn) |
+| **RT / LT** | Climb / descend (pressure sensitive) |
+| **A** | Take off (only when the pre-flight checks have no red items) |
 | **B** | Land |
+| **X** | Take a photo (saved to Photos) |
 | **Y** | Switch VR (side-by-side) ↔ normal view |
-| **LB** | **Slow mode**, 40 % max stick output (**default when the app starts**) |
+| **LB** | **Slow mode**, 40 % max (**default when the app starts**) |
 | **RB** | Normal mode, 100 % |
-| **Hold View ⧉ + Menu ☰ together for 1 s** | **EMERGENCY STOP**: motors cut instantly and the drone **falls**. Only for real emergencies. |
-| D-pad | Flips (forward/back/left/right). **Off by default**; enable in ⚙︎ → Flight. Needs ≥ 50 % battery. |
+| **Share** | Start / stop recording (saved to Photos) |
+| **R3** (click right stick) | Re-centre the VR view (look straight ahead first) |
+| **L3** (click left stick) | Speak status (battery, height, signal, flight time) |
+| D-pad ↑ | Shot: fly back and up ("dronie") |
+| D-pad ← | Shot: orbit |
+| D-pad → | Shot: 360° spin |
+| **Tap View ⧉** | Cycle HUD: full → minimal → warnings only (fixed) |
+| **Hold View ⧉ + Menu ☰ together for 1 s** | **EMERGENCY STOP**: motors cut instantly and the drone **falls**. Only for real emergencies. Fixed: can't be remapped. |
 
-On screen in normal mode there are also **VR** and **LAND** buttons, and the ⚙︎ settings panel.
+**Other presets:** *Game – right stick climbs* (right stick ↑↓ climbs), *Drone Mode 2* (the classic
+drone layout: left stick climbs + turns, right stick moves) and *Drone Mode 1*. In the presets without
+trigger climbing, LT/RT are snap turn left/right. Every action (including the four **flips**, which are
+not on any button by default) can be put on any button: tap the action, then press the button. Any
+stick can drive any axis and be inverted. Save your own layouts under **My profiles**.
+
+**Shots** only run while flying (not below 0.8 m or 25 % battery). Moving any stick or pressing any
+button cancels them instantly. In VR they switch to the cinema view while they run.
+
+On screen in normal mode there are also **VR**, **Checks**, **record** and **LAND** buttons, and the ⚙︎
+settings panel.
 
 **Settings (⚙︎), saved automatically:**
 - **Deadzone** (default 0.10): stick movement smaller than this is ignored. Increase it if the drone
@@ -180,10 +228,24 @@ On screen in normal mode there are also **VR** and **LAND** buttons, and the ⚙
   gives full output.
 - **Sensitivity** (default 1.00): scales all stick output.
 - **Stick calibration / drift check:** live raw X/Y values for both sticks, the deadzone drawn as an
-  orange square, the exact `rc` command being sent, button states, and advice. With your thumbs off
+  orange square, the `rc` command your layout produces, button states, and advice. With your thumbs off
   the sticks, every value should be inside the deadzone.
+- **Height limit** (default 5 m, 2–30 m): the app stops climbing just below it (right trigger buzzes,
+  voice says "Height limit") and gently brings the drone down if it ends up above.
+- **Beginner mode:** 40 % speed only, 3 m height limit, no flips.
+- **Voice callouts:** spoken warnings and battery every 10 % below 60 %. **HUD:** full / minimal / warnings only.
 
 **Safety behaviour:**
+- **Pre-flight checks** (⚙︎ → Before you fly, or the **Checks** button): drone link, battery, temperature,
+  Wi-Fi signal, controller + its battery, video, light level. **Red = take-off refused**, yellow = warning.
+  The HUD shows *READY TO FLY* / *NOT READY: …* while you're on the ground.
+- **Overheat:** the Tello heats up when it sits switched on without flying. Warning at **80 °C**, "land now /
+  switch off" at **86 °C** (my estimates; Ryze doesn't publish limits). Take-off is refused when too hot.
+- **Position hold:** the Tello holds still using a camera and sensor underneath. When the sensor is out of
+  range (too high, over water) or the picture is very dark, the HUD and voice warn that it may drift.
+- **Wind:** if the drone keeps moving or leaning while you're not touching the sticks, *WINDY – DRIFTING*.
+- **Weak signal:** a signal score from Wi-Fi strength, video frame rate and gaps in the data. At *WEAK* the
+  left trigger pulses and the voice says "Signal weak. Turn back." — before the link drops, not after.
 - **Low battery:** at **20 %** a big red warning appears in the HUD (in both eyes) and the
   controller rumbles. At **10 %** the app **lands automatically**.
 - **Controller disconnects in flight:** the app instantly sends `rc 0 0 0 0` (hover), shows a
@@ -204,11 +266,12 @@ Do your first flights **without the headset**, in normal (full-screen) view.
 - [ ] Propeller guards fitted, props undamaged, battery **above 50 %**.
 - [ ] Controller paired. In **Stick calibration**, all four axes read inside the deadzone with your
       thumbs off.
-- [ ] HUD shows **LINK** (green), battery %, and live video.
+- [ ] HUD shows **LINK** (green), battery %, live video, and **READY TO FLY** (or open **Checks**).
+- [ ] Turn on **Beginner mode** for your first few batteries.
 - [ ] **Slow mode** active (HUD shows `SLOW 40%`; press LB if not).
 - [ ] Press **A**. The drone takes off and hovers at about 1 m. **Let go of both sticks** and check it
       holds position for 30 seconds without drifting away.
-- [ ] Try small, gentle movements on each stick. Press **B** to land.
+- [ ] Try small, gentle movements on each stick and the triggers. Press **B** to land.
 - [ ] Practise once: hold **View + Menu**. A red bar fills up. Let go before 1 s so it doesn't trigger
       (while on the ground the motors are off anyway).
 - [ ] Only when all of that feels easy: try **VR mode** (press **Y**), still indoors and still in
@@ -222,18 +285,60 @@ Check https://register-drones.caa.co.uk.
 
 ---
 
-## 8. VR headset setup
+## 8. VR headset setup & avoiding motion sickness
 
-1. Press **Y** (or the **VR** button) for side-by-side view. The same frame is shown to each eye.
-2. Open ⚙︎ before putting the phone in the headset. The video stays visible next to the panel, so
-   you see changes live:
-   - **Eye spacing:** moves the two images apart (+) or together (−). Adjust until the picture is
-     comfortable and you don't see double.
-   - **Zoom:** makes the image bigger or smaller in each eye.
-   - **Lens distortion correction:** for cheap plastic-lens headsets. Turn it on and raise **k1** if
-     straight lines bow outwards near the edges. k2 fine-tunes the corners.
-3. All settings are saved. Your controller does everything in flight, so you don't need to touch the
-   screen once the phone is in the headset.
+The app is designed so that VR causes as little motion sickness as possible. Nothing can promise
+zero, but this gets close. Motion sickness comes from your eyes seeing movement your body doesn't feel.
+
+**One-time headset setup (do it with the phone in the headset):** ⚙︎ → VR comfort → **Headset setup
+wizard**. It shows a grid fixed in space and uses the controller (D-pad ◀ ▶ to adjust, **A** next,
+**B** back):
+1. Look straight ahead, press A.
+2. **Eye spacing:** adjust until the grid lines are single, not doubled.
+3. **Straight lines:** adjust the lens correction until the grid lines look straight at the edges.
+4. **Field of view:** turn your head slowly. If the grid follows your head press ◀, if it rushes the
+   other way press ▶. When it stays perfectly still, everything you see has its true size and moves
+   exactly with your head, which is the single biggest comfort win.
+5. **Screen size** for cinema mode. Smaller is more comfortable.
+
+**Comfort level** (⚙︎ → VR comfort), start on **Comfortable**:
+
+| | Comfortable | Medium | Full immersion |
+|---|---|---|---|
+| View | Cinema: big screen in a still, dark room | Immersive: real-size picture, fills your view | Immersive |
+| Tunnel vision while moving | strong | medium | light |
+| Smooth starts & stops | 0.8 s to full speed | 0.5 s | 0.25 s |
+| Max turn speed | 40 % | 60 % | 100 % |
+| Turning | **snap turns only** | smooth | smooth |
+
+All of them keep horizon lock on. Changing any single option makes it *Custom*.
+
+What each comfort feature does:
+- **Head tracking at 120 Hz:** in cinema and immersive views the picture is fixed in space, not to
+  your face. Turning your head looks around the room with no lag, even though the drone only sends 30
+  frames a second (the phone redraws 120 times a second with your newest head position, predicting
+  ~20 ms ahead). Press **R3** to re-centre.
+- **Cinema view:** the room around the screen stays still, giving your balance sense something stable.
+- **Horizon lock:** the Tello's camera has no gimbal, so the picture tilts whenever it leans to fly.
+  The app rotates and shifts the picture back level using the drone's tilt readings.
+- **Tunnel vision (vignette):** the edges of your view darken while the drone moves or turns.
+- **Smooth acceleration and a turn-speed cap:** sudden starts, stops and spins are the strongest triggers.
+- **Snap turns:** flick the turn stick: the view fades out, the drone turns 45° (`cw`/`ccw`), and it
+  fades back in. Like snap turning on a Quest.
+- **Fade instead of freeze:** if the video stutters, the picture fades rather than freezing while your
+  head moves. Flips also blank the view.
+- **Fixed frame:** a thin frame around the picture that never moves.
+- **Dynamic Island:** the same thin strip at the outer edge of both eyes is blanked so the island never
+  covers one eye's picture only.
+- **"How do you feel?"** after each VR flight of 30 s or more: **A** fine, **X** a bit off, **B** queasy.
+  Two "fine" in a row offers the next level (press **Y**); "queasy" steps down automatically and tells
+  you to take a break.
+
+**Habits that help:** fly sitting down, have a fan blowing on your face, stop at the *first* hint of
+queasiness (it builds up across the day), and do your first flights on the phone screen.
+
+The barrel distortion and all lens settings are also in ⚙︎ → VR comfort → **Lens & screen**. All
+settings are saved; the controller does everything in flight, so you never need to touch the screen.
 
 ---
 
@@ -280,10 +385,13 @@ python tools\mock_tello.py
 2. The mock prints your PC's IP, e.g. `192.168.1.23`. (Or run `ipconfig` and use the *IPv4 Address*
    of your Wi-Fi/Ethernet adapter.)
 3. On the iPhone, stay on your **home Wi-Fi** (same network as the PC).
-4. In TelloVR: ⚙︎ → tap **Version** 5 times → **Debug** → type the PC's IP → **Apply & reconnect**.
+4. TelloVR's **auto-find** finds the mock by itself within ~5 s (phone and PC on the same home
+   network, /22 or smaller). If it doesn't: ⚙︎ → tap **Version** 5 times → **Debug** → type the PC's
+   IP → **Apply & reconnect**.
 5. Within a couple of seconds you should see **LINK**, telemetry, and the moving test pattern. The
    mock console logs every command and the rc rate (about 20 Hz).
-6. Press **A** to "take off": the HUD height rises to about 0.8 m. Left stick up/down changes it.
+6. Press **A** to "take off": the HUD height rises to about 0.8 m. RT/LT change it. Moving the sticks
+   makes the mock "lean", so you can watch the horizon lock work. Snap turns and shots work too.
 
 **Things to type into the mock console while it runs:**
 
@@ -292,6 +400,9 @@ python tools\mock_tello.py
 | `bat 19` | battery 19 %: red warning and rumble |
 | `bat 9` | battery 9 %: auto-land (if "flying") |
 | `drop 5` | mock goes silent for 5 s: app shows LINK LOST, then reconnects |
+| `temp 84` | drone temperature 84 °C: overheat warning (it also heats up slowly by itself on the ground) |
+| `wind on` / `wind off` | drift while hovering: WINDY warning |
+| `tof off` / `tof on` | height sensor out of range: POSITION HOLD LOST (also happens above 10 m) |
 | `quit` | stop |
 
 **Other options:**
@@ -312,7 +423,8 @@ python tools\mock_tello.py --video webcam --webcam "Integrated Camera"
 way to judge end-to-end latency: wave at the camera and watch the phone. Note that the mock adds
 about one frame (≈33 ms) of its own delay, because it waits for each frame to finish encoding.
 
-When you're done, set the Debug IP back with **Reset to Tello (192.168.10.1)**.
+When you're done, set the Debug IP back with **Reset to Tello (192.168.10.1)** (with auto-find on,
+the app also finds the real drone again by itself).
 
 ---
 
@@ -327,7 +439,13 @@ When you're done, set the Debug IP back with **Reset to Tello (192.168.10.1)**.
 | "Untrusted Developer" | Settings → General → VPN & Device Management → trust your Apple ID. |
 | No Developer Mode option | Install the app with Sideloadly first. The option appears after that. |
 | Drone creeps with sticks released | Open Stick calibration. If a released stick reads above the deadzone, raise the deadzone. |
-| Take-off does nothing | The controller must be connected and the battery above 15 %. Look at the HUD message. |
+| Take-off does nothing | Open **Checks**: a red item blocks take-off (no controller, battery ≤ 15 %, drone too hot, no link). |
+| Head tracking moves the wrong way | ⚙︎ → tap Version 5× → Debug → **Invert head tracking**. Then press R3 to re-centre. |
+| Horizon lock tilts the picture *more* | Debug → **Invert horizon lock (roll)** and/or **(pitch)**. |
+| The room slowly drifts sideways | Normal gyro drift: press **R3** to re-centre. |
+| Share button takes a screenshot | Update iOS; TelloVR claims the button while it is open. You can also map recording to another button. |
+| Video wasn't saved to Photos | Allow Photos access (Settings → TelloVR → Photos → Add Photos Only). Unsaved videos stay in **Files → On My iPhone → TelloVR → Recordings**. |
+| No voice | Turn the volume up; check ⚙︎ → Voice callouts. |
 | Video is choppy outdoors | The Tello's Wi-Fi has short range (tens of metres). Stay close, away from other Wi-Fi. |
 
 ---
@@ -357,20 +475,53 @@ The spec was followed as written. Where it left something open, I chose the safe
 - **Deadzone:** per axis, rescaled so output rises smoothly from 0 at the deadzone edge (no jump).
   **Expo:** `(1-e)·x + e·x³`. Then sensitivity, then speed mode (40 % / 100 %), then ×100 → `rc`.
 - **Slow mode is the default** at every app start (safer for beginners). Press RB for 100 %.
-- **Take-off is refused** without a connected controller, or with battery ≤ 15 %.
+- **Take-off is refused** when any pre-flight check is red: no controller, battery ≤ 15 %, drone
+  ≥ 86 °C, not connected.
+- **Default controls** are the game-style preset with trigger climbing (you asked for left stick =
+  move, right stick = look; the camera can't tilt, so "look up/down" became climb on the triggers,
+  which also separates vertical motion from turning for comfort). **View+Menu** stays the fixed
+  emergency stop, and a **tap of View** cycles the HUD, so neither can be remapped by accident.
+- **Default VR view is Cinema** (Comfortable preset), because comfort is the top priority.
+- **Head tracking** uses gyro + gravity only (no compass), so magnets in the drone or controller can't
+  make the view jump; slow drift is fixed with R3. The quaternion convention and the Tello's sign of
+  roll/pitch couldn't be checked without hardware, so there are hidden **invert** switches in Debug.
+  The Tello's pitch is assumed positive = nose up, roll positive = right side down.
+- **Tello camera field of view:** Ryze quotes 82.6°; it's treated as the diagonal of the 4:3 picture
+  (≈ 70° wide). Immersive view uses this for true-size display.
+- **Thresholds that are estimates** (not published by Ryze): overheat 80 / 86 °C, height sensor out of
+  range at `tof` ≥ 1000 cm (it reports 6553 when it can't measure), "too dark" at average brightness
+  < 10 %, wind = sticks idle but speed ≥ 3 (vgx/vgy units) or lean ≥ 6° for 1.5 s, weak signal = score < 35.
+- **Snap turns** use the SDK's `cw` / `ccw` commands (accurate angle); `rc` is paused while the drone
+  turns and the view is faded out. **Shots** are scripted `rc` sequences (spin and orbit stop after
+  360° using the yaw telemetry, or a timeout).
+- **Recording** writes the drone's H.264 straight into an `.mp4` (AVAssetWriter pass-through: no
+  re-encode, no quality loss), starting at the next keyframe, then adds it to Photos (add-only
+  permission) and deletes the temp file unless "Keep a copy in Files" is on. Photos are a 960×720 frame
+  from the video (the 5 MP camera photos need the official app's private protocol).
+- **Auto-find** only scans private /22-or-smaller Wi-Fi subnets (at most ~1000 addresses), sending a
+  single `command` to each, every 8 s while connecting.
+- **Drone Wi-Fi password:** sent with the SDK `wifi ssid pass` command; never stored by the app.
+- **Battery labels:** the Tello can't tell batteries apart, so you pick A/B/C. After a reconnect with
+  a much fuller battery, the app guesses the least-recently-used one.
 - **Auto-land at 10 %** triggers only while flying. During auto-land the sticks are ignored
   (hover + land). If the land command fails, the sticks are handed back and the land is retried.
 - **"Flying" detection:** set by a successful `takeoff`. It's also inferred if telemetry shows the
   drone ≥ 30 cm up (e.g. the app was restarted mid-flight), so the failsafes still protect it.
-- **Flips** are on the D-pad and disabled by default.
+- **Flips** are disabled by default and not on any button; enable them in ⚙︎ and map them in Buttons &
+  sticks. They need ≥ 50 % battery and ≥ 1 m height, and are blocked in beginner mode.
 - **Rumble:** low battery (3 pulses), failsafe / link lost / controller reconnected after failsafe
-  (2 long pulses), emergency stop (1 long), speed change (short tap). You can't rumble a controller
-  that has disconnected, so the failsafe rumble plays when it reconnects.
-- **HUD in VR** is drawn per eye by SwiftUI, shifted with the eye spacing. The barrel distortion is
-  applied to the video only, not the HUD text, to keep the text sharp.
+  (2 long pulses), emergency stop (1 long), overheat (long low buzz), speed change (short tap). On
+  Xbox controllers the **trigger motors** are used too: right trigger ticks at the height limit, left
+  trigger pulses when the signal gets weak, both triggers for wind / position-hold warnings. You can't
+  rumble a controller that has disconnected, so the failsafe rumble plays when it reconnects.
+- **HUD in VR** is drawn per eye by SwiftUI, shifted with the eye spacing, fixed to your face and kept
+  small. The barrel distortion is applied to the video only, not the HUD text, to keep the text sharp.
+  The heading tape's 0° is the direction the drone faced at power-on (the Tello has no compass).
 - **Hidden debug setting:** tap *Version* 5 times in Settings.
-- **Info.plist:** `NSLocalNetworkUsageDescription` (needed for UDP to 192.168.10.1 / LAN). No
-  Bonjour or ATS entries are needed for raw UDP. Landscape only, status bar hidden, full screen.
+- **Info.plist:** `NSLocalNetworkUsageDescription` (needed for UDP to 192.168.10.1 / LAN),
+  `NSPhotoLibraryAddUsageDescription` (saving videos/photos), Files-app sharing for recordings, and
+  `CADisableMinimumFrameDurationOnPhone` (120 Hz). No Bonjour or ATS entries are needed for raw UDP.
+  Landscape only, status bar hidden, full screen.
 - Tested only against the mock server in CI/locally. The Tello EDU / RoboMaster TT use the same SDK
   and should work, but haven't been tried.
 
@@ -380,12 +531,15 @@ The spec was followed as written. Where it left something open, I chose the safe
 project.yml                 XcodeGen spec (CI generates TelloVR.xcodeproj)
 .github/workflows/build.yml CI: tests on simulator → unsigned IPA → artifact
 TelloVR/
-  App/          TelloVRApp (entry), AppModel (flight logic, failsafes)
-  Core/         StickMath, RCCommand, TelloState parser, AppSettings
-  Network/      UDPSocket (BSD sockets), TelloClient (SDK protocol)
-  Video/        H264Assembler, H264Decoder (VideoToolbox), FrameStore, VideoRenderer + Shaders.metal
-  Controller/   ControllerManager (GameController + haptics)
-  UI/           FlightView, HUDView, SettingsPanel, CalibrationView
-TelloVRTests/   Unit tests: deadzone/expo maths, rc formatting, state parsing, NAL assembly
+  App/          TelloVRApp (entry), AppModel (+Actions: flight logic, failsafes, shots, wizard), VoiceAnnouncer
+  Core/         StickMath, RCCommand, ControlMapping (presets/remap), MotionSmoother, SafetyLogic
+                (link quality, pre-flight, overheat, drift, subnet scan…), Comfort, HeadMath,
+                BatteryTracker, TelloState parser, AppSettings
+  Network/      UDPSocket (BSD sockets), TelloClient (SDK protocol + auto-find), NetworkInterfaces
+  Video/        H264Assembler, H264Decoder (VideoToolbox), FrameStore, FlightRecorder, HeadTracker,
+                VideoRenderer + Shaders.metal (cinema / immersive / classic views, comfort effects)
+  Controller/   ControllerManager (GameController, grip + trigger haptics)
+  UI/           FlightView, HUDView, SettingsPanel (+ comfort/lens/Wi-Fi/battery pages), ControlsView, CalibrationView
+TelloVRTests/   Unit tests: stick maths, rc, layouts, smoothing, safety rules, comfort advice, head maths, batteries
 tools/          mock_tello.py (PC mock drone), make_icon.py (app icon generator)
 ```

@@ -13,9 +13,9 @@ struct CalibrationView: View {
                 VStack(spacing: 14) {
                     if let snap {
                         HStack(spacing: 24) {
-                            StickPlot(title: "Left (throttle / yaw)", x: snap.sticks.leftX, y: snap.sticks.leftY,
+                            StickPlot(title: "Left stick", x: snap.sticks.leftX, y: snap.sticks.leftY,
                                       deadzone: settings.deadzone)
-                            StickPlot(title: "Right (pitch / roll)", x: snap.sticks.rightX, y: snap.sticks.rightY,
+                            StickPlot(title: "Right stick", x: snap.sticks.rightX, y: snap.sticks.rightY,
                                       deadzone: settings.deadzone)
                         }
                         rcLine(snap)
@@ -37,9 +37,9 @@ struct CalibrationView: View {
     private func rcLine(_ snap: GamepadSnapshot) -> some View {
         var profile = settings.controlProfileBase
         profile.speedScale = model.speedMode.scale
-        let rc = RCCommand.from(sticks: snap.sticks, profile: profile)
+        let rc = RCCommand.from(sticks: snap.sticks, profile: profile, layout: settings.layout)
         return VStack(spacing: 2) {
-            Text("Sent to drone").font(.caption).foregroundStyle(.secondary)
+            Text("Would be sent to drone (before comfort smoothing)").font(.caption).foregroundStyle(.secondary)
             Text(rc.commandString)
                 .font(.system(.body, design: .monospaced))
         }
@@ -47,7 +47,8 @@ struct CalibrationView: View {
 
     private func buttonsLine(_ snap: GamepadSnapshot) -> some View {
         let pressed: [(String, Bool)] = [("A", snap.a), ("B", snap.b), ("X", snap.x), ("Y", snap.y),
-                                         ("LB", snap.lb), ("RB", snap.rb), ("View", snap.view), ("Menu", snap.menu)]
+                                         ("LB", snap.lb), ("RB", snap.rb), ("L3", snap.l3), ("R3", snap.r3),
+                                         ("View", snap.view), ("Menu", snap.menu), ("Share", snap.share)]
         return HStack(spacing: 6) {
             ForEach(pressed.indices, id: \.self) { i in
                 Text(pressed[i].0)

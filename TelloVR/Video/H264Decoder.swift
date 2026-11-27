@@ -8,6 +8,9 @@ import VideoToolbox
 /// Nothing is queued: if a frame can't be decoded it is dropped and we wait for the next keyframe.
 final class H264Decoder {
     var onFrame: ((CVPixelBuffer) -> Void)?
+    /// Every complete access unit (AVCC sample, no timing) before it is decoded, with
+    /// `isKeyframe`. Used by the flight recorder (no re-encoding).
+    var onAccessUnit: ((CMSampleBuffer, _ isKeyframe: Bool) -> Void)?
 
     private var sps: [UInt8]?
     private var pps: [UInt8]?
@@ -86,7 +89,7 @@ final class H264Decoder {
             return
         }
         waitingForIDR = false
-        decode(pendingAU, session: session, format: formatDescription)
+        decode(pendingAU, session: session, format: formatDescription, isKeyframe: pendingHasIDR)
     }
 
     private func invalidateSession() {
@@ -136,7 +139,8 @@ final class H264Decoder {
         return true
     }
 
-    private func decode(_ data: [UInt8], session: VTDecompressionSession, format: CMVideoFormatDescription) {
+    private func decode(_ data: [UInt8], session: VTDecompressionSession, format: CMVideoFormatDescription,
+                        isKeyframe: Bool) {
         var blockBuffer: CMBlockBuffer?
         var status = CMBlockBufferCreateWithMemoryBlock(
             allocator: kCFAllocatorDefault,
@@ -169,6 +173,7 @@ final class H264Decoder {
             sampleSizeArray: &sampleSize,
             sampleBufferOut: &sampleBuffer)
         guard status == noErr, let sampleBuffer else { droppedFrames &+= 1; return }
+        onAccessUnit?(sampleBuffer, isKeyframe)
 
         // flags without EnableAsynchronousDecompression = synchronous: the frame is ready (or
         // dropped) before this call returns, so nothing ever waits in a queue.

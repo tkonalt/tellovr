@@ -7,6 +7,11 @@ Mock Tello drone for testing TelloVR on your home Wi-Fi (Windows, macOS or Linux
   * After "streamon", streams live H.264 test video to <phone>:11111 using ffmpeg,
     packetised exactly like a Tello (1460-byte UDP packets, short packet ends each frame).
   * Simulates take-off / land / height / battery drain and the 15 s no-command auto-land.
+  * Also: cw/ccw turns (snap turns), lean angles from the sticks (horizon lock), the drone
+    heating up while it sits switched on, the height sensor going out of range above 10 m,
+    wind drift, and `wifi ssid pass`.
+  * Answers "command" sent to the PC from the app's auto-find scan, so with auto-find on the
+    app finds the mock by itself (phone and PC on the same Wi-Fi).
 
 Standard library only. Needs ffmpeg on PATH for video (winget install Gyan.FFmpeg).
 
@@ -20,6 +25,9 @@ Usage (from the repo folder):
 While running, type into the console:
     bat 15      set battery to 15 %
     drop 5      go silent (no replies/state/video) for 5 s to test link-lost handling
+    temp 84     set the drone temperature to 84 °C (overheat warnings)
+    wind on     simulate wind drift (wind off to stop)
+    tof off     height sensor out of range (tof on to restore)
     quit
 """
 import argparse
@@ -89,6 +97,10 @@ class Drone:
         self.video_thread = None
         self.ffmpeg = None
         self.running = True
+        self.temp = 62.0             # °C (temph)
+        self.wind = False
+        self.tof_broken = False
+        self.turning = 0.0           # deg/s while a cw/ccw command runs
 
         self.cmd_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.cmd_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -190,6 +202,29 @@ class Drone:
             with self.lock:
                 ok = self.flying and self.battery >= 50
             self.reply("ok" if ok else "error", addr)
+        elif cmd in ("cw", "ccw") and len(parts) == 2:
+            try:
+                angle = max(1, min(360, int(parts[1])))
+            except ValueError:
+                self.reply("error", addr)
+                return
+            if not self.flying:
+                self.reply("error Not flying", addr)
+                return
+            rate = 90.0 if cmd == "cw" else -90.0
+
+            def turn():
+                with self.lock:
+                    self.turning = rate
+                time.sleep(angle / 90.0)
+                with self.lock:
+                    self.turning = 0.0
+                self.reply("ok", addr)
+                log(f"-> ok (turned {cmd} {angle})")
+            threading.Thread(target=turn, daemon=True).start()
+        elif cmd == "wifi" and len(parts) == 3:
+            log(f"*** Wi-Fi would change to SSID {parts[1]!r} with a new password (not really changed)")
+            self.reply("ok", addr)
         elif cmd == "wifi?":
             self.reply(str(random.randint(80, 95)), addr)
         elif cmd == "battery?":
@@ -219,8 +254,12 @@ class Drone:
                     self.motor_time += dt
                     self.battery = max(0.0, self.battery - dt * self.args.drain / 60.0)
                     roll, pitch, thr, yaw = self.rc
-                    self.target_height = max(20.0, min(1000.0, self.target_height + thr * 0.6 * dt))
-                    self.yaw = (self.yaw + yaw * 0.9 * dt + 180) % 360 - 180
+                    self.target_height = max(20.0, min(3000.0, self.target_height + thr * 0.6 * dt))
+                    self.yaw = (self.yaw + (yaw * 0.9 + self.turning) * dt + 180) % 360 - 180
+                    self.temp = max(55.0, self.temp - dt * 0.05)   # airflow cools it
+                else:
+                    if self.sdk:
+                        self.temp = min(95.0, self.temp + dt * 0.05)  # heats up sitting still
                     if now - self.last_cmd > 15:
                         log("no command for 15 s -> auto-landing (like a real Tello)")
                         self.target_height = 0
@@ -231,11 +270,19 @@ class Drone:
                     self.height = 0
                 phone, sdk = self.phone, self.sdk
                 roll, pitch, thr, yaw = self.rc if self.flying else (0, 0, 0, 0)
+                # Lean angles: forward stick = nose down (negative pitch), right = right side down.
+                att_pitch = -pitch / 8
+                att_roll = roll / 8
+                vgx, vgy = pitch / 5, roll / 5
+                if self.wind and self.flying:
+                    vgx += 5
+                    att_pitch += 7
+                tof = 6553 if (self.tof_broken or self.height > 1000) else int(self.height) + 10
                 state = (
-                    f"pitch:{int(pitch / 10)};roll:{int(roll / 10)};yaw:{int(self.yaw)};"
-                    f"vgx:{int(pitch / 5)};vgy:{int(roll / 5)};vgz:{int(-thr / 5)};"
-                    f"templ:{62 + int(self.motor_time / 60)};temph:{65 + int(self.motor_time / 60)};"
-                    f"tof:{int(self.height) + 10};h:{int(round(self.height))};bat:{int(self.battery)};"
+                    f"pitch:{int(att_pitch)};roll:{int(att_roll)};yaw:{int(self.yaw)};"
+                    f"vgx:{int(vgx)};vgy:{int(vgy)};vgz:{int(-thr / 5)};"
+                    f"templ:{int(self.temp) - 3};temph:{int(self.temp)};"
+                    f"tof:{tof};h:{int(round(self.height))};bat:{int(self.battery)};"
                     f"baro:{self.height / 100:.2f};time:{int(self.motor_time)};"
                     f"agx:0.00;agy:0.00;agz:-1000.00;\r\n"
                 )
@@ -364,12 +411,22 @@ class Drone:
             elif parts[0] == "drop" and len(parts) == 2:
                 self.silent_until = time.time() + float(parts[1])
                 log(f"going silent for {parts[1]} s")
+            elif parts[0] == "temp" and len(parts) == 2:
+                with self.lock:
+                    self.temp = float(parts[1])
+                log(f"temperature set to {parts[1]} C")
+            elif parts[0] == "wind" and len(parts) == 2:
+                self.wind = parts[1] == "on"
+                log(f"wind {'on' if self.wind else 'off'}")
+            elif parts[0] == "tof" and len(parts) == 2:
+                self.tof_broken = parts[1] == "off"
+                log(f"height sensor {'out of range' if self.tof_broken else 'normal'}")
             elif parts[0] in ("quit", "exit", "q"):
                 self.running = False
                 self.stop_video()
                 os._exit(0)
             else:
-                log("commands: bat <percent> | drop <seconds> | quit")
+                log("commands: bat <percent> | drop <seconds> | temp <C> | wind on|off | tof on|off | quit")
 
 
 def main():
@@ -393,7 +450,8 @@ def main():
         sys.exit(f"Could not open UDP {CMD_PORT}: {e}\nIs another mock already running?")
 
     print("=" * 64)
-    print(" Mock Tello running.  In TelloVR set the debug Drone IP to one of:")
+    print(" Mock Tello running. With auto-find on, TelloVR finds it by itself;")
+    print(" otherwise set the debug Drone IP to one of:")
     for ip in local_ips() or ["(could not detect - run ipconfig)"]:
         print(f"     {ip}")
     print(f" Listening on UDP {CMD_PORT}. Video: {args.video}. Ctrl+C or 'quit' to stop.")

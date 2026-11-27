@@ -29,6 +29,19 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>TelloVR talks to your Tello drone over its Wi-Fi network (UDP 192.168.10.1) to send flight commands and receive the live camera feed and telemetry.</string>
 
+	<!-- Recording: flight videos and photos are added to the Photos library (add-only access). -->
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>TelloVR saves your flight recordings and photos from the drone camera to your Photos library.</string>
+	<!-- Recordings that couldn't go to Photos stay visible in the Files app. -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+
+	<!-- Allow 120 Hz on ProMotion iPhones (smooth head tracking in VR). -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+
 	<!-- Game controller support (Xbox controller via GameController framework). -->
 	<key>GCSupportedGameControllers</key>
 	<array>

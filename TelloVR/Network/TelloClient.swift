@@ -57,6 +57,8 @@ final class TelloClient {
     var onState: ((TelloState) -> Void)?
     var onWifi: ((Int) -> Void)?
     var onNetworkError: ((String) -> Void)?
+    /// Auto-find located the drone at a different address (main queue).
+    var onDiscovered: ((String) -> Void)?
 
     private struct Pending {
         let id: Int
@@ -67,6 +69,7 @@ final class TelloClient {
 
     private let queue = DispatchQueue(label: "tellovr.control", qos: .userInteractive)
     private let frameStore: FrameStore
+    private let recorder: FlightRecorder?
 
     private var host = AppSettings.defaultDroneIP
     private var generation = 0
@@ -81,19 +84,28 @@ final class TelloClient {
     private var lastStreamonAttempt: CFTimeInterval = 0
     private var lastWifiPoll: CFTimeInterval = 0
     private var lastErrorReport: CFTimeInterval = 0
+    private var connectingSince: CFTimeInterval = 0
+    private var lastSweep: CFTimeInterval = 0
+    private var autoFind = true
 
     private var inFlight: Pending?
     private var queued: [Pending] = []
     private var nextID = 0
 
-    init(frameStore: FrameStore) {
+    init(frameStore: FrameStore, recorder: FlightRecorder? = nil) {
         self.frameStore = frameStore
+        self.recorder = recorder
     }
 
     // MARK: - Public API (any thread)
 
-    func start(host: String) {
-        queue.async { self.startLocked(host: host) }
+    /// - Parameter autoFind: if the drone doesn't answer at `host`, scan the phone's Wi-Fi subnet
+    ///   for it (some Wi-Fi extenders give it a different address).
+    func start(host: String, autoFind: Bool = true) {
+        queue.async {
+            self.autoFind = autoFind
+            self.startLocked(host: host)
+        }
     }
 
     func stop() {
@@ -148,10 +160,11 @@ final class TelloClient {
 
         do {
             let cmd = try UDPSocket(port: 0, receiveBufferSize: 64 * 1024)
-            cmd.startReceiving(name: "tello.cmd") { [weak self] bytes, _ in
+            cmd.startReceiving(name: "tello.cmd") { [weak self] bytes, from in
                 let text = String(decoding: bytes, as: UTF8.self)
+                let source = NetworkInterfaces.string(from: from)
                 guard let self else { return }
-                self.queue.async { self.handleResponse(text) }
+                self.queue.async { self.handleResponse(text, from: source) }
             }
             commandSocket = cmd
 
@@ -162,7 +175,7 @@ final class TelloClient {
             }
             stateSocket = state
 
-            let pipeline = VideoPipeline(frameStore: frameStore)
+            let pipeline = VideoPipeline(frameStore: frameStore, recorder: recorder)
             let video = try UDPSocket(port: TelloClient.videoPort, receiveBufferSize: 4 * 1024 * 1024)
             video.startReceiving(name: "tello.video") { bytes, _ in
                 pipeline.push(bytes)
@@ -182,6 +195,8 @@ final class TelloClient {
         lastStreamonAttempt = 0
         lastWifiPoll = 0
         lastHeard = 0
+        lastSweep = 0
+        connectingSince = CACurrentMediaTime()
         setStatus(.connecting)
 
         let t = DispatchSource.makeTimerSource(queue: queue)
@@ -209,6 +224,9 @@ final class TelloClient {
 
         switch status {
         case .connecting, .linkLost:
+            if status == .connecting && autoFind && now - connectingSince > 3.0 && now - lastSweep > 8.0 {
+                sweep()
+            }
             if inFlight == nil && now - lastCommandAttempt >= 1.0 {
                 lastCommandAttempt = now
                 // Entering SDK mode. Repeated every second until the drone answers.
@@ -255,9 +273,29 @@ final class TelloClient {
         DispatchQueue.main.async { [weak self] in self?.onState?(state) }
     }
 
-    private func handleResponse(_ raw: String) {
-        lastHeard = CACurrentMediaTime()
+    /// Sends "command" to every host on the phone's Wi-Fi subnet. Whoever answers "ok" is a Tello.
+    private func sweep() {
+        lastSweep = CACurrentMediaTime()
+        guard let socket = commandSocket else { return }
+        let hosts = NetworkInterfaces.candidateHosts(excluding: host)
+        for h in hosts {
+            socket.send("command", host: h, port: TelloClient.commandPort)
+        }
+    }
+
+    private func handleResponse(_ raw: String, from source: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !source.isEmpty && source != host {
+            // A reply from another address: only meaningful as an auto-find hit while connecting.
+            if status == .connecting, text.lowercased() == "ok", AppSettings.isValidIPv4(source) {
+                host = source
+                lastCommandAttempt = 0 // connect to it on the next tick
+                cancelAll(.superseded)
+                DispatchQueue.main.async { [weak self] in self?.onDiscovered?(source) }
+            }
+            return
+        }
+        lastHeard = CACurrentMediaTime()
         guard let pending = inFlight else { return } // late / unsolicited reply
         inFlight = nil
         if text.lowercased().hasPrefix("error") {
