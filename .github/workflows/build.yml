@@ -14,7 +14,8 @@ permissions:
 jobs:
   build:
     name: Test + unsigned IPA
-    runs-on: macos-15
+    # Intel macOS image: the Apple-silicon pool (macos-15) has had long capacity queues.
+    runs-on: macos-15-intel
     timeout-minutes: 60
 
     steps:
