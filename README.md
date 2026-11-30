@@ -243,7 +243,7 @@ settings panel.
   switch off" at **86 °C** (my estimates; Ryze doesn't publish limits). Take-off is refused when too hot.
 - **Position hold:** the Tello holds still using a camera and sensor underneath. When the sensor is out of
   range (too high, over water) or the picture is very dark, the HUD and voice warn that it may drift.
-- **Wind:** if the drone keeps moving or leaning while you're not touching the sticks, *WINDY – DRIFTING*.
+- **Wind:** if the drone keeps moving or leaning while you're not touching the sticks, *DRIFTING – not holding position* (wind outdoors, or position hold not working indoors).
 - **Weak signal:** a signal score from Wi-Fi strength, video frame rate and gaps in the data. At *WEAK* the
   left trigger pulses and the voice says "Signal weak. Turn back." — before the link drops, not after.
 - **Low battery:** at **20 %** a big red warning appears in the HUD (in both eyes) and the
@@ -323,8 +323,9 @@ What each comfort feature does:
   The app rotates and shifts the picture back level using the drone's tilt readings.
 - **Tunnel vision (vignette):** the edges of your view darken while the drone moves or turns.
 - **Smooth acceleration and a turn-speed cap:** sudden starts, stops and spins are the strongest triggers.
-- **Snap turns:** flick the turn stick: the view fades out, the drone turns 45° (`cw`/`ccw`), and it
-  fades back in. Like snap turning on a Quest.
+- **Snap turns:** flick the turn stick: the view fades out, the drone turns 45°, and it fades back
+  in. Like snap turning on a Quest. If you'd rather turn smoothly, switch off ⚙︎ → Comfort details →
+  **Snap turns only**.
 - **Fade instead of freeze:** if the video stutters, the picture fades rather than freezing while your
   head moves. Flips also blank the view.
 - **Fixed frame:** a thin frame around the picture that never moves.
@@ -401,8 +402,9 @@ python tools\mock_tello.py
 | `bat 9` | battery 9 %: auto-land (if "flying") |
 | `drop 5` | mock goes silent for 5 s: app shows LINK LOST, then reconnects |
 | `temp 84` | drone temperature 84 °C: overheat warning (it also heats up slowly by itself on the ground) |
-| `wind on` / `wind off` | drift while hovering: WINDY warning |
+| `wind on` / `wind off` | drift while hovering: DRIFTING warning |
 | `tof off` / `tof on` | height sensor out of range: POSITION HOLD LOST (also happens above 10 m) |
+| `imu off` / `imu on` | drone refuses move/flip commands with "No valid imu" and drifts, like a Tello that can't hold position |
 | `quit` | stop |
 
 **Other options:**
@@ -440,6 +442,7 @@ the app also finds the real drone again by itself).
 | No Developer Mode option | Install the app with Sideloadly first. The option appears after that. |
 | Drone creeps with sticks released | Open Stick calibration. If a released stick reads above the deadzone, raise the deadzone. |
 | Take-off does nothing | Open **Checks**: a red item blocks take-off (no controller, battery ≤ 15 %, drone too hot, no link). |
+| Drifts around in random directions, "No valid imu" | The drone's position hold isn't working. It needs **good light** (daytime or bright room lights), a **matte, patterned floor** (a rug with a pattern is ideal; plain, shiny or very dark floors are bad), clean sensors underneath (wipe the little camera and sensor window gently), and propellers that are undamaged and on the right motors. Then calibrate it in the official **Tello** app: Settings → More → **Calibrate IMU** (follow the on-screen flips of the drone), and **Centre of gravity calibration**. Test hover in the Tello app: if it drifts there too, it's the drone or the room, not TelloVR. |
 | Head tracking moves the wrong way | ⚙︎ → tap Version 5× → Debug → **Invert head tracking**. Then press R3 to re-centre. |
 | Horizon lock tilts the picture *more* | Debug → **Invert horizon lock (roll)** and/or **(pitch)**. |
 | The room slowly drifts sideways | Normal gyro drift: press **R3** to re-centre. |
@@ -490,9 +493,13 @@ The spec was followed as written. Where it left something open, I chose the safe
   (≈ 70° wide). Immersive view uses this for true-size display.
 - **Thresholds that are estimates** (not published by Ryze): overheat 80 / 86 °C, height sensor out of
   range at `tof` ≥ 1000 cm (it reports 6553 when it can't measure), "too dark" at average brightness
-  < 10 %, wind = sticks idle but speed ≥ 3 (vgx/vgy units) or lean ≥ 6° for 1.5 s, weak signal = score < 35.
-- **Snap turns** use the SDK's `cw` / `ccw` commands (accurate angle); `rc` is paused while the drone
-  turns and the view is faded out. **Shots** are scripted `rc` sequences (spin and orbit stop after
+  < 10 %, drifting = sticks idle but speed ≥ 3 (vgx/vgy units) or lean ≥ 6° for 1.5 s, weak signal = score < 35.
+- **Snap turns** are driven with `rc` yaw while the view is faded out, stopping when the yaw
+  telemetry shows the snap angle (a 6° allowance for telemetry lag; a timeout if there's no
+  telemetry). The SDK's `cw` / `ccw` would be more exact, but the Tello refuses them with
+  "No valid imu" whenever its position hold isn't working, which left you unable to turn at all.
+  When the drone answers any command with "No valid imu", the HUD shows *DRONE CAN'T HOLD
+  POSITION* for 20 s. **Shots** are scripted `rc` sequences (spin and orbit stop after
   360° using the yaw telemetry, or a timeout).
 - **Recording** writes the drone's H.264 straight into an `.mp4` (AVAssetWriter pass-through: no
   re-encode, no quality loss), starting at the next keyframe, then adds it to Photos (add-only

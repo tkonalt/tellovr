@@ -126,6 +126,9 @@ final class AppModel: ObservableObject {
     var smoother = MotionSmoother(rampTime: 0.5)
     var flick = FlickDetector()
     var shot: (kind: ShotKind, start: CFTimeInterval, yaw: YawAccumulator)?
+    var snap: SnapTurnRunner?
+    /// Set when the drone answers a command with "No valid imu" (its position hold isn't working).
+    var imuInvalidUntil: CFTimeInterval = 0
     var failsafeWork: DispatchWorkItem?
     var failsafeDeadline: CFTimeInterval?
     var failsafeLanded = false
@@ -281,13 +284,23 @@ final class AppModel: ObservableObject {
         }
 
         smoother.rampTime = settings.rampTime
-        var out = smoother.step(toward: target, dt: dt)
-        if autoLanding || snapTurning || flipping || !isFlying {
+        var out: RCCommand
+        if var s = snap {
+            // Snap turn in progress: it owns the sticks until it's done (well under a second).
+            out = s.step(time: now, droneYaw: telemetry.yaw.map(Double.init))
+            snap = s
             smoother.reset()
-            out = autoLanding || snapTurning || flipping ? .neutral : target
+            if s.phase == .done { finishSnapTurn() }
+        } else {
+            out = smoother.step(toward: target, dt: dt)
+        }
+        if autoLanding || flipping || !isFlying {
+            smoother.reset()
+            if snap != nil { finishSnapTurn() }
+            out = autoLanding || flipping ? .neutral : target
         }
 
-        if status.isActive && !snapTurning && !flipping {
+        if status.isActive && !flipping {
             client.sendRC(out) // also the keep-alive (Tello auto-lands after 15 s of silence)
         }
 
@@ -303,7 +316,7 @@ final class AppModel: ObservableObject {
             windy = drift.isWindy
             if windy {
                 controllers.rumble(.wind)
-                speak("Windy. The drone is drifting.", key: "wind", every: 30)
+                speak("The drone is drifting.", key: "wind", every: 30)
             }
         }
 
@@ -483,7 +496,8 @@ final class AppModel: ObservableObject {
             }
         }
 
-        let issue = PositionHoldIssue.evaluate(flying: isFlying, tof: s.tof, brightness: brightness)
+        let issue = PositionHoldIssue.evaluate(flying: isFlying, tof: s.tof, brightness: brightness,
+                                               droneReportedNoIMU: now < imuInvalidUntil)
         if issue != positionIssue {
             positionIssue = issue
             if let issue {

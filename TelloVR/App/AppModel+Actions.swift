@@ -78,7 +78,12 @@ extension AppModel {
                 self.setFlying(true)
                 self.showToast("Airborne – hovering")
             case .failure(let e):
-                self.showToast("Take-off failed: \(e.text)")
+                self.noteDroneError(e)
+                if case .drone(let text) = e, PositionHoldIssue.isNoIMUError(text) {
+                    self.showToast("Take-off refused: the drone's position sensing isn't working. Try more light, a patterned surface, or calibrate the IMU in the Tello app.")
+                } else {
+                    self.showToast("Take-off failed: \(e.text)")
+                }
             }
         }
     }
@@ -98,6 +103,7 @@ extension AppModel {
             case .failure(.superseded):
                 break
             case .failure(let e):
+                self.noteDroneError(e)
                 self.showToast("Land: \(e.text) – press land again")
                 if self.autoLanding {
                     // Retry on the next state packet; give the pilot the sticks back meanwhile.
@@ -152,24 +158,32 @@ extension AppModel {
 
     // MARK: - Snap turns and flips (view fades to black while they happen)
 
+    /// Snap turn: the view fades out, the drone turns by the snap angle using stick (rc) yaw, then
+    /// the view fades back in. Driven by the 20 Hz control loop (see SnapTurnRunner). The SDK's own
+    /// cw/ccw commands aren't used because the Tello refuses them ("No valid imu") whenever its
+    /// position hold isn't working – exactly when you still need to turn.
     func snapTurn(_ direction: TurnDirection) {
-        guard isFlying, status == .connected, !snapTurning, !flipping, shot == nil, !autoLanding else { return }
+        guard isFlying, status == .connected, snap == nil, !flipping, shot == nil, !autoLanding else { return }
+        let fade = settings.vrMode
+        snap = SnapTurnRunner(direction: direction == .right ? 1 : -1,
+                              angle: Double(max(10, min(180, settings.snapAngle))),
+                              start: CACurrentMediaTime(),
+                              fadeTime: fade ? 0.16 : 0)
         snapTurning = true
         smoother.reset()
-        client.sendRC(.neutral)
-        let fade = settings.vrMode
         if fade { live.sceneFadeTarget = 0 }
-        let angle = max(10, min(180, settings.snapAngle))
-        let command = "\(direction == .right ? "cw" : "ccw") \(angle)"
-        DispatchQueue.main.asyncAfter(deadline: .now() + (fade ? 0.16 : 0)) { [weak self] in
-            guard let self else { return }
-            self.client.send(command, timeout: 6) { [weak self] result in
-                guard let self else { return }
-                self.snapTurning = false
-                self.live.sceneFadeTarget = 1
-                if case .failure(let e) = result, e != .superseded { self.showToast("Snap turn: \(e.text)") }
-            }
-        }
+    }
+
+    func finishSnapTurn() {
+        snap = nil
+        snapTurning = false
+        live.sceneFadeTarget = 1
+    }
+
+    /// Records the drone's "No valid imu" answer so the HUD can explain the drifting.
+    func noteDroneError(_ error: TelloError) {
+        guard case .drone(let text) = error, PositionHoldIssue.isNoIMUError(text) else { return }
+        imuInvalidUntil = CACurrentMediaTime() + 20
     }
 
     func flip(_ direction: String) {
@@ -192,7 +206,10 @@ extension AppModel {
             guard let self else { return }
             self.flipping = false
             self.live.sceneFadeTarget = 1
-            if case .failure(let e) = result { self.showToast("Flip failed: \(e.text)") }
+            if case .failure(let e) = result {
+                self.noteDroneError(e)
+                self.showToast("Flip failed: \(e.text)")
+            }
         }
     }
 

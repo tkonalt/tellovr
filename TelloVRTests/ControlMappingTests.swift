@@ -122,3 +122,42 @@ final class MotionSmootherTests: XCTestCase {
         XCTAssertEqual(f.update(-0.9), -1)
     }
 }
+
+final class SnapTurnRunnerTests: XCTestCase {
+    func testFadesThenTurnsUntilAngleThenSettles() {
+        var s = SnapTurnRunner(direction: 1, angle: 45, start: 0, fadeTime: 0.16)
+        XCTAssertEqual(s.step(time: 0.05, droneYaw: 10), .neutral)          // still fading out
+        XCTAssertEqual(s.step(time: 0.20, droneYaw: 10).yaw, SnapTurnRunner.turnRate)
+        XCTAssertEqual(s.phase, .turning)
+        XCTAssertEqual(s.step(time: 0.40, droneYaw: 30).yaw, SnapTurnRunner.turnRate)
+        XCTAssertEqual(s.step(time: 0.60, droneYaw: 50), .neutral)          // 40° ≥ 45 − 6 → stop
+        XCTAssertEqual(s.phase, .settling)
+        _ = s.step(time: 0.80, droneYaw: 52)
+        XCTAssertEqual(s.phase, .done)
+    }
+
+    func testLeftTurnAcrossWrapAndNoFade() {
+        var s = SnapTurnRunner(direction: -1, angle: 30, start: 0, fadeTime: 0)
+        XCTAssertEqual(s.step(time: 0.0, droneYaw: -170).yaw, -SnapTurnRunner.turnRate)
+        // −170 → 170 crosses the ±180 wrap: that's 20°, not 340°, so it keeps turning (20 < 30 − 6).
+        XCTAssertEqual(s.step(time: 0.2, droneYaw: 170).yaw, -SnapTurnRunner.turnRate)
+        XCTAssertEqual(s.yaw.total, -20, accuracy: 1e-9)
+        // 160 → 30° total ≥ 24 → stop.
+        XCTAssertEqual(s.step(time: 0.4, droneYaw: 160), .neutral)
+        XCTAssertEqual(s.phase, .settling)
+    }
+
+    func testGivesUpWithoutTelemetry() {
+        var s = SnapTurnRunner(direction: 1, angle: 45, start: 0, fadeTime: 0)
+        XCTAssertEqual(s.step(time: 0.0, droneYaw: nil).yaw, SnapTurnRunner.turnRate)
+        XCTAssertEqual(s.step(time: s.turnTimeout + 0.1, droneYaw: nil), .neutral)
+        XCTAssertEqual(s.phase, .settling)
+    }
+
+    func testNoIMUErrorDetection() {
+        XCTAssertTrue(PositionHoldIssue.isNoIMUError("error No valid imu"))
+        XCTAssertFalse(PositionHoldIssue.isNoIMUError("error Not joystick"))
+        XCTAssertEqual(PositionHoldIssue.evaluate(flying: true, tof: 100, brightness: 0.5, droneReportedNoIMU: true), .noValidIMU)
+        XCTAssertNil(PositionHoldIssue.evaluate(flying: false, tof: 100, brightness: 0.5, droneReportedNoIMU: true))
+    }
+}

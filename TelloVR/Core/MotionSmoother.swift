@@ -46,6 +46,60 @@ struct MotionSmoother {
     }
 }
 
+/// A snap turn driven by `rc` yaw: fade out → turn at a fixed rate until the yaw telemetry has
+/// moved by the requested angle → settle → done. Unlike the SDK's `cw`/`ccw` commands this works
+/// even when the drone's position hold is unavailable (the Tello answers those with
+/// "error No valid imu").
+struct SnapTurnRunner {
+    enum Phase: Equatable { case fadingOut, turning, settling, done }
+
+    static let turnRate = 70          // rc yaw value while turning
+    static let stopEarly = 6.0        // degrees: telemetry is ~10 Hz, the drone coasts a little
+    static let settleTime = 0.15
+
+    let direction: Int                // +1 = clockwise (right), -1 = left
+    let angle: Double
+    let fadeTime: Double
+    private(set) var phase: Phase = .fadingOut
+    private(set) var yaw = YawAccumulator()
+    private var phaseStart: Double
+
+    init(direction: Int, angle: Double, start: Double, fadeTime: Double) {
+        self.direction = direction >= 0 ? 1 : -1
+        self.angle = angle
+        self.fadeTime = fadeTime
+        self.phaseStart = start
+    }
+
+    /// Longest the turning phase may take before giving up (e.g. no yaw telemetry).
+    var turnTimeout: Double { angle / 45 + 1.5 }
+
+    mutating func step(time: Double, droneYaw: Double?) -> RCCommand {
+        if let y = droneYaw { yaw.update(y) }
+        switch phase {
+        case .fadingOut:
+            if time - phaseStart >= fadeTime { phase = .turning; phaseStart = time }
+            return phase == .turning ? turningCommand : .neutral
+        case .turning:
+            if abs(yaw.total) >= angle - SnapTurnRunner.stopEarly || time - phaseStart > turnTimeout {
+                phase = .settling
+                phaseStart = time
+                return .neutral
+            }
+            return turningCommand
+        case .settling:
+            if time - phaseStart >= SnapTurnRunner.settleTime { phase = .done }
+            return .neutral
+        case .done:
+            return .neutral
+        }
+    }
+
+    private var turningCommand: RCCommand {
+        RCCommand(roll: 0, pitch: 0, throttle: 0, yaw: direction * SnapTurnRunner.turnRate)
+    }
+}
+
 /// Detects a "flick" of an axis past a threshold (used for snap turning, like VR games). The axis
 /// must return near the centre before another flick is reported.
 struct FlickDetector {

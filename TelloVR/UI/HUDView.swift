@@ -55,7 +55,7 @@ struct HUDView: View {
             if level == .full {
                 item("timer", flightTimeText)
                 if model.isFlying && !compact {
-                    Text(String(format: "%+.1f m/s", model.climbRate))
+                    Text(String(format: "%+.1f m/s", abs(model.climbRate) < 0.05 ? 0 : model.climbRate))
                         .foregroundStyle(.white.opacity(0.8))
                 }
                 if !compact, let t = model.telemetry.tempHigh {
@@ -159,7 +159,7 @@ struct HUDView: View {
                 banner(issue.message, color: .orange, big: false)
             }
             if model.windy {
-                banner("WINDY – DRIFTING", color: .yellow, big: false)
+                banner("DRIFTING – not holding position", color: .yellow, big: false)
             }
             if model.atCeiling && model.isFlying && level != .off {
                 banner("HEIGHT LIMIT \(String(format: "%.0f", settings.effectiveCeilingMeters)) m", color: .orange, big: false)

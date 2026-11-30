@@ -75,11 +75,13 @@ enum OverheatLevel: Int, Comparable {
 enum PositionHoldIssue: Equatable {
     case sensorOutOfRange   // too high / nothing under the drone the sensor can see
     case tooDark            // the camera image is very dark, so the vision sensor is likely too
+    case noValidIMU         // the drone itself said "No valid imu": its position hold isn't working
 
     var message: String {
         switch self {
         case .sensorOutOfRange: return "POSITION HOLD LOST – may drift. Fly lower."
         case .tooDark: return "TOO DARK – position hold weak, may drift"
+        case .noValidIMU: return "DRONE CAN'T HOLD POSITION – will drift. More light, patterned floor, or calibrate the IMU"
         }
     }
 
@@ -87,7 +89,13 @@ enum PositionHoldIssue: Equatable {
         switch self {
         case .sensorOutOfRange: return "Position hold lost. Fly lower."
         case .tooDark: return "Too dark. The drone may drift."
+        case .noValidIMU: return "The drone can't hold its position. It will drift."
         }
+    }
+
+    /// True for the drone's own "No valid imu" error text.
+    static func isNoIMUError(_ text: String) -> Bool {
+        text.lowercased().contains("imu")
     }
 
     /// tof ≥ this (cm) means out of range. The Tello reports 6553 when it can't measure.
@@ -95,8 +103,10 @@ enum PositionHoldIssue: Equatable {
     /// Average image brightness 0…1 below this counts as dark (estimate).
     static let darkBrightness = 0.10
 
-    static func evaluate(flying: Bool, tof: Int?, brightness: Double?) -> PositionHoldIssue? {
+    static func evaluate(flying: Bool, tof: Int?, brightness: Double?,
+                         droneReportedNoIMU: Bool = false) -> PositionHoldIssue? {
         guard flying else { return nil }
+        if droneReportedNoIMU { return .noValidIMU }
         if let tof, tof >= tofOutOfRange { return .sensorOutOfRange }
         if let b = brightness, b < darkBrightness { return .tooDark }
         return nil

@@ -28,6 +28,8 @@ While running, type into the console:
     temp 84     set the drone temperature to 84 °C (overheat warnings)
     wind on     simulate wind drift (wind off to stop)
     tof off     height sensor out of range (tof on to restore)
+    imu off     position hold broken: move/turn/flip commands answer "error No valid imu",
+                and the drone drifts (imu on to restore)
     quit
 """
 import argparse
@@ -100,6 +102,7 @@ class Drone:
         self.temp = 62.0             # °C (temph)
         self.wind = False
         self.tof_broken = False
+        self.imu_broken = False
         self.turning = 0.0           # deg/s while a cw/ccw command runs
 
         self.cmd_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -202,6 +205,9 @@ class Drone:
             with self.lock:
                 ok = self.flying and self.battery >= 50
             self.reply("ok" if ok else "error", addr)
+        elif self.imu_broken and cmd in ("cw", "ccw", "flip", "up", "down", "left", "right",
+                                         "forward", "back", "go", "curve"):
+            self.reply("error No valid imu", addr)
         elif cmd in ("cw", "ccw") and len(parts) == 2:
             try:
                 angle = max(1, min(360, int(parts[1])))
@@ -274,6 +280,9 @@ class Drone:
                 att_pitch = -pitch / 8
                 att_roll = roll / 8
                 vgx, vgy = pitch / 5, roll / 5
+                if self.imu_broken and self.flying:
+                    vgx += random.choice((-4, 4))
+                    vgy += random.choice((-4, 4))
                 if self.wind and self.flying:
                     vgx += 5
                     att_pitch += 7
@@ -418,6 +427,9 @@ class Drone:
             elif parts[0] == "wind" and len(parts) == 2:
                 self.wind = parts[1] == "on"
                 log(f"wind {'on' if self.wind else 'off'}")
+            elif parts[0] == "imu" and len(parts) == 2:
+                self.imu_broken = parts[1] == "off"
+                log(f"position hold {'BROKEN (No valid imu)' if self.imu_broken else 'normal'}")
             elif parts[0] == "tof" and len(parts) == 2:
                 self.tof_broken = parts[1] == "off"
                 log(f"height sensor {'out of range' if self.tof_broken else 'normal'}")
@@ -426,7 +438,7 @@ class Drone:
                 self.stop_video()
                 os._exit(0)
             else:
-                log("commands: bat <percent> | drop <seconds> | temp <C> | wind on|off | tof on|off | quit")
+                log("commands: bat <percent> | drop <seconds> | temp <C> | wind on|off | tof on|off | imu on|off | quit")
 
 
 def main():
